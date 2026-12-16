@@ -91,6 +91,11 @@ export default function Home() {
         try {
           data = JSON.parse(responseText);
         } catch {
+          if (response.status === 413) {
+            throw new Error(
+               "音声ファイルのサイズが大きすぎるため、文字起こしできませんでした。ログインして再度お試しください。",
+            );
+          }
           throw new Error(
             `文字起こしに失敗しました（HTTP ${response.status}）。時間をおいて再度お試しください。`,
           );
