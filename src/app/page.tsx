@@ -29,45 +29,56 @@ export default function Home() {
   >([]);
   const [isTodoLoading, setIsTodoLoading] = useState(false);
   const [todoExtracted, setTodoExtracted] = useState(false);
-
+  
   const handleTranscription = async () => {
     if (!file) {
-      return;
-    }
-
-    if (!session?.user?.id) {
-      alert("ログインしてください");
       return;
     }
 
     setIsLoading(true);
 
     try {
-      // 音声を5分ごとに分割する
-      const chunks = await splitAudio(file);
+      // ログイン済みの場合だけ音声を5分ごとに分割する
+      const chunks = session?.user?.id
+        ? await splitAudio(file)
+        : [{ file, startTime: 0 }];
+
       const allTexts: string[] = [];
       const allSegments: typeof segments = [];
 
-      // 分割した音声を順番にアップロードして文字起こしする
       for (const chunk of chunks) {
-        const blob = await upload(
-          `users/${session.user.id}/${Date.now()}-${chunk.file.name}`,
-          chunk.file,
-          {
-            access: "private",
-            handleUploadUrl: "/api/uploads",
-            contentType: chunk.file.type,
-            multipart: chunk.file.size > 5 * 1024 * 1024,
-          },
-        );
-        
-        const response = await fetch("/api/transcriptions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ pathname: blob.pathname }),
-        });
+        let response: Response;
+
+        if (session?.user?.id) {
+          // ログイン済み：Vercel Blobにアップロード
+          const blob = await upload(
+            `users/${session.user.id}/${Date.now()}-${chunk.file.name}`,
+            chunk.file,
+            {
+              access: "private",
+              handleUploadUrl: "/api/uploads",
+              contentType: chunk.file.type,
+              multipart: chunk.file.size > 5 * 1024 * 1024,
+            },
+          );
+
+          response = await fetch("/api/transcriptions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ pathname: blob.pathname }),
+          });
+        } else {
+          // 未ログイン：音声ファイルを直接送信
+          const formData = new FormData();
+          formData.append("file", chunk.file);
+
+          response = await fetch("/api/transcriptions", {
+            method: "POST",
+            body: formData,
+          });
+        }
 
         const responseText = await response.text();
 
@@ -98,7 +109,7 @@ export default function Home() {
 
         allTexts.push(data.text);
 
-        // 分割前の音声に合わせてタイムスタンプを補正する
+        // 分割した音声のタイムスタンプを元の音声に合わせる
         allSegments.push(
           ...data.segments.map((segment) => ({
             ...segment,
@@ -359,6 +370,10 @@ export default function Home() {
           {!session?.user.id && (
             <p className="mt-2 text-sm text-gray-500">
             議事録を保存するにはログインが必要です
+            <br />
+            ※未ログインの場合、長時間の音声は文字起こしできません。
+            <br />
+            &emsp;長時間の音声を利用するにはログインしてください。
             </p>
           )}
         </div>  
